@@ -90,6 +90,7 @@ def task_detail(request, pk):
         "can_complete": is_owner and task.is_accepted,
         "can_delete": user.role == ADMIN or (is_owner and not task.is_accepted),
         "can_accept": user.role == HELPER and task.is_open,
+        "can_release": is_owner and task.is_accepted,
         "can_withdraw": user.role == HELPER and task.helper_id == user.id and task.is_accepted,
         "jobs_left": Task.MAX_ACTIVE_JOBS_PER_HELPER - active_job_count(user) if user.role == HELPER else None,
     }
@@ -157,6 +158,22 @@ def task_complete(request, pk):
         task.status = Task.Status.COMPLETED
         task.save()
         messages.success(request, "Task marked as completed. Thank you for using MendMate!")
+    return redirect(task)
+
+
+@role_required(POSTER)
+@require_POST
+def task_release(request, pk):
+    """ISS-02: the poster removes the current helper so the task goes back to the board and another helper can accept it."""
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, poster=request.user)
+        if not task.is_accepted:
+            messages.error(request, "Only an accepted task can be given to a different helper.")
+        else:
+            task.helper = None
+            task.status = Task.Status.OPEN
+            task.save()
+            messages.success(request, "The helper was removed. Your task is open again for other helpers.")
     return redirect(task)
 
 
