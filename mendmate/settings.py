@@ -41,7 +41,10 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "mendmate.middleware.FriendlyMethodNotAllowedMiddleware",
 ]
+
+CSRF_FAILURE_VIEW = "mendmate.views.csrf_failure"
 
 ROOT_URLCONF = "mendmate.urls"
 
