@@ -8,7 +8,7 @@ from django.views.decorators.http import require_POST
 from accounts.decorators import role_required
 from accounts.models import User
 
-from .forms import TaskFilterForm, TaskForm
+from .forms import TaskFilterForm, TaskForm, TaskReassignmentForm
 from .models import Task
 
 POSTER, HELPER, ADMIN = User.Role.POSTER, User.Role.HELPER, User.Role.ADMIN
@@ -92,6 +92,12 @@ def task_detail(request, pk):
         "can_accept": user.role == HELPER and task.is_open,
         "can_withdraw": user.role == HELPER and task.helper_id == user.id and task.is_accepted,
         "jobs_left": Task.MAX_ACTIVE_JOBS_PER_HELPER - active_job_count(user) if user.role == HELPER else None,
+        "can_reassign": user.role == POSTER and is_owner and task.is_accepted,
+        "reassignment_form": (
+            TaskReassignmentForm(task=task)
+            if user.role == POSTER and is_owner and task.is_accepted
+            else None
+        ),
     }
     return render(request, "tasks/detail.html", context)
 
@@ -137,26 +143,32 @@ def task_update(request, pk):
 @role_required(POSTER)
 @require_POST
 def task_cancel(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-    if task.status not in (Task.Status.OPEN, Task.Status.ACCEPTED):
-        messages.error(request, "This task can no longer be cancelled.")
-    else:
-        task.status = Task.Status.CANCELLED
-        task.save()
-        messages.success(request, "Task cancelled.")
+    with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(), pk=pk, poster=request.user
+        )
+        if task.status not in (Task.Status.OPEN, Task.Status.ACCEPTED):
+            messages.error(request, "This task can no longer be cancelled.")
+        else:
+            task.status = Task.Status.CANCELLED
+            task.save(update_fields=["status", "updated_at"])
+            messages.success(request, "Task cancelled.")
     return redirect(task)
 
 
 @role_required(POSTER)
 @require_POST
 def task_complete(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-    if not task.is_accepted:
-        messages.error(request, "Only an accepted task can be marked as completed.")
-    else:
-        task.status = Task.Status.COMPLETED
-        task.save()
-        messages.success(request, "Task marked as completed. Thank you for using MendMate!")
+    with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(), pk=pk, poster=request.user
+        )
+        if not task.is_accepted:
+            messages.error(request, "Only an accepted task can be marked as completed.")
+        else:
+            task.status = Task.Status.COMPLETED
+            task.save(update_fields=["status", "updated_at"])
+            messages.success(request, "Task marked as completed. Thank you for using MendMate!")
     return redirect(task)
 
 
@@ -204,12 +216,72 @@ def task_accept(request, pk):
 @role_required(HELPER)
 @require_POST
 def task_withdraw(request, pk):
-    task = get_object_or_404(Task, pk=pk, helper=request.user)  # only tasks you accepted
-    if not task.is_accepted:
-        messages.error(request, "You can only withdraw from a task that is still in progress.")
-    else:
-        task.helper = None
-        task.status = Task.Status.OPEN  # goes back to the board for other helpers
-        task.save()
-        messages.success(request, "You withdrew from the task. It is open for other helpers again.")
+    with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(), pk=pk, helper=request.user
+        )
+        if not task.is_accepted:
+            messages.error(request, "You can only withdraw from a task that is still in progress.")
+        else:
+            task.helper = None
+            task.status = Task.Status.OPEN
+            task.save(update_fields=["helper", "status", "updated_at"])
+            messages.success(request, "You withdrew from the task. It is open for other helpers again.")
     return redirect("my_jobs")
+
+
+# ---------------------------------------------------------------- REASSIGN TASK
+@role_required(POSTER)
+@require_POST
+def task_reassign(request, pk):
+    with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(),
+            pk=pk,
+            poster=request.user,
+        )
+
+        if task.status != Task.Status.ACCEPTED:
+            messages.error(
+                request,
+                "Only accepted tasks can be reassigned."
+            )
+            return redirect(task)
+
+        form = TaskReassignmentForm(
+            request.POST,
+            task=task,
+        )
+
+        if form.is_valid():
+            new_helper = form.cleaned_data["helper"]
+
+            # Lock the selected Helper to prevent simultaneous
+            # reassignment or acceptance from exceeding the limit.
+            get_object_or_404(
+                User.objects.select_for_update(),
+                pk=new_helper.pk,
+                role=HELPER,
+            )
+
+            if active_job_count(new_helper) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
+                messages.error(
+                    request,
+                    "This Helper already has the maximum number of active tasks."
+                )
+                return redirect(task)
+
+            task.helper = new_helper
+            task.save(update_fields=["helper", "updated_at"])
+
+            messages.success(
+                request,
+                "Task successfully reassigned to another Helper."
+            )
+        else:
+            messages.error(
+                request,
+                "Please select a valid Helper."
+            )
+
+    return redirect(task)

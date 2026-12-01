@@ -1,5 +1,6 @@
 from django import forms
 from django.utils import timezone
+from accounts.models import User
 
 from .models import Category, Task
 
@@ -48,3 +49,24 @@ class TaskFilterForm(forms.Form):
     q = forms.CharField(required=False, label="Search", widget=forms.TextInput(attrs={"placeholder": "Title, details or area"}))
     category = forms.ModelChoiceField(queryset=Category.objects.all(), required=False, empty_label="All categories")
     status = forms.ChoiceField(required=False, choices=[("", "All statuses")] + list(Task.Status.choices))
+
+
+class TaskReassignmentForm(forms.Form):
+    helper = forms.ModelChoiceField(
+        queryset=User.objects.filter(
+            role=User.Role.HELPER
+        ).order_by("username"),
+        label="Select a new Helper",
+        empty_label="Choose a Helper",
+    )
+
+    def __init__(self, *args, task=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.task = task
+
+        if task and task.helper_id:
+            self.fields["helper"].queryset = (
+                self.fields["helper"].queryset.exclude(
+                    pk=task.helper_id
+                )
+            )

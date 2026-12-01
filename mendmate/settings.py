@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import dj_database_url
+from decouple import config
 from django.contrib.messages import constants as message_constants
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -62,12 +63,14 @@ TEMPLATES = [
 WSGI_APPLICATION = "mendmate.wsgi.application"
 
 # ---- Database: PostgreSQL / Supabase only (no SQLite) ----
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = config("DATABASE_URL", default="")
 if not DATABASE_URL:
     raise ImproperlyConfigured(
         "DATABASE_URL is missing. Put your Supabase/PostgreSQL connection string in the .env file."
     )
-DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+DATABASES = {
+    "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600),
+}
 if DATABASES["default"]["ENGINE"].endswith("postgresql"):
     DATABASES["default"].setdefault("OPTIONS", {})
     if "localhost" not in DATABASE_URL and "127.0.0.1" not in DATABASE_URL:
@@ -108,3 +111,4 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+TEST_RUNNER = "mendmate.test_runner.PersistentTestDatabaseRunner"

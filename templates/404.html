@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Page not found - MendMate{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>Page not found</h1>
+  <p>The page or task you requested could not be found.</p>
+  <a class="btn" href="{% url 'home' %}">Return home</a>
+</div>
+{% endblock %}

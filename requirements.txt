@@ -1,5 +1,10 @@
-Django>=5.2,<5.3
-psycopg[binary]>=3.2
-dj-database-url>=2.2
-python-dotenv>=1.0
-Pillow>=10.4
+asgiref==3.13.0
+dj-database-url==3.1.2
+Django==5.2.19
+pillow==13.0.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
+python-decouple==3.8
+python-dotenv==1.2.4
+sqlparse==0.6.1
+tzdata==2026.6

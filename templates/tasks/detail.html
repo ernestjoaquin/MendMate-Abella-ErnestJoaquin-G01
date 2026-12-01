@@ -41,6 +41,19 @@
       <form method="post" action="{% url 'task_cancel' task.pk %}" class="inline-form" onsubmit="return confirm('Cancel this task?');">{% csrf_token %}<button class="btn btn-outline">Cancel task</button></form>
     {% endif %}
     {% if can_delete %}<a class="btn btn-danger" href="{% url 'task_delete' task.pk %}">Delete</a>{% endif %}
+    {% if can_reassign %}
+      <form method="post" action="{% url 'task_reassign' task.pk %}">
+        {% csrf_token %}
+        {{ reassignment_form.helper.label_tag }}
+        {{ reassignment_form.helper }}
+        {% if reassignment_form.helper.errors %}
+          <p class="alert alert-danger">{{ reassignment_form.helper.errors }}</p>
+        {% endif %}
+        <button type="submit" class="btn" onclick="return confirm('Reassign this task to the selected Helper?');">
+          Reassign Task
+        </button>
+      </form>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
