@@ -58,7 +58,12 @@ def dashboard(request):
         User.Role.POSTER: "poster_dashboard",
         User.Role.HELPER: "helper_dashboard",
     }
-    return redirect(targets[request.user.role])
+    target = targets.get(request.user.role)
+    if target is None:  # unknown role value: never crash, log the user out safely
+        logout(request)
+        messages.error(request, "Your account has no valid role. Please contact the administrator.")
+        return redirect("login")
+    return redirect(target)
 
 
 @role_required(User.Role.POSTER)

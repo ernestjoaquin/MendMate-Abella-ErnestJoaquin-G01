@@ -1,7 +1,7 @@
 # MendMate
 
 A peer-to-peer web app that connects people who need help with small tasks to nearby helpers.
-This is **Project Development 1: Account Feature** (IT 317, Section G10).
+Current increment: **Project Development 3: Hardening of Core Features** (Task Posting and Accepting + Account features).
 
 **Tech stack:** Django (full stack, Django templates) + PostgreSQL (Supabase).
 
@@ -31,9 +31,21 @@ python manage.py runserver
 Open http://127.0.0.1:8000/
 
 ## Run the tests
+Activate the virtual environment and make sure `.env` exists (the tests use the database from `DATABASE_URL`), then:
 ```powershell
-python manage.py test
+python manage.py test                 # all tests (79)
+python manage.py test tasks           # core feature only (Task Posting and Accepting)
+python manage.py test accounts        # account feature only
+python manage.py test tasks.test_hardening   # PD3 hardening tests
 ```
+All tests must finish with `OK`.
+
+## Hardening (Project Development 3)
+- Server-side validation and business rules on every form; custom 400, 403, 404, 405, 500 and CSRF pages.
+- Every task view needs login, checks the role inside the view, and returns 404 for records that are not yours.
+- Database constraints, `transaction.atomic()` with row locks on every state change, redirect after POST.
+- `DEBUG`, secrets and HTTPS options come only from `.env` (see `.env.example`).
+- Static files served by WhiteNoise and profile photos by Django, so the site works with `DEBUG=False`.
 
 ## Roles
 | Role | How you get it | Dashboard |
@@ -44,8 +56,9 @@ python manage.py test
 
 ## Project structure
 ```
-mendmate/        project settings and main urls
+mendmate/        project settings, main urls, error-page helpers
 accounts/        the Account Feature (model, forms, views, urls, tests)
+tasks/           the Core Feature: Task Posting and Accepting
 templates/       HTML pages (Django templates)
 static/css/      stylesheet
 ```
