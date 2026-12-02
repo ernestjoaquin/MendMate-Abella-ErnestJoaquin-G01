@@ -44,5 +44,13 @@
   </main>
 
   <footer class="footer">MendMate &middot; CSIT327 &middot; Project Development 3</footer>
+  <script>
+    // Stop double clicks: disable the submit button once a form is sent (the server also redirects after every POST).
+    document.querySelectorAll("form[method='post']").forEach(function (f) {
+      f.addEventListener("submit", function () {
+        setTimeout(function () { f.querySelectorAll("button[type='submit'], button:not([type])").forEach(function (b) { b.disabled = true; }); }, 0);
+      });
+    });
+  </script>
 </body>
 </html>
