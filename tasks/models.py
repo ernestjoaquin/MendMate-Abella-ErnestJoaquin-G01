@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models import F, Q
 from django.urls import reverse
 
 
@@ -51,6 +52,11 @@ class Task(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(budget__gte=1) & Q(budget__lte=100000), name="task_budget_between_1_and_100000"),
+            models.CheckConstraint(condition=~Q(helper=F("poster")), name="task_helper_is_not_poster"),
+        ]
+        indexes = [models.Index(fields=["status", "-created_at"], name="task_status_created_idx")]
 
     def __str__(self):
         return f"{self.title} ({self.get_status_display()})"
