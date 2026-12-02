@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django import forms
 from django.utils import timezone
 
@@ -16,10 +18,23 @@ class TaskForm(forms.ModelForm):
             "budget": forms.NumberInput(attrs={"step": "0.01", "min": "1"}),
         }
 
+    MAX_DAYS_AHEAD = 365
+
+    def __init__(self, *args, poster=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.poster = poster or getattr(self.instance, "poster", None)
+
     def clean_title(self):
         title = " ".join(self.cleaned_data["title"].split())  # trims and collapses spaces
         if len(title) < 5:
             raise forms.ValidationError("The title must be at least 5 characters long.")
+        # duplicate-submission rule: the same poster cannot have two open tasks with the same title
+        if self.poster is not None:
+            same = Task.objects.filter(poster=self.poster, status=Task.Status.OPEN, title__iexact=title)
+            if self.instance.pk:
+                same = same.exclude(pk=self.instance.pk)
+            if same.exists():
+                raise forms.ValidationError("You already have an open task with this title.")
         return title
 
     def clean_description(self):
@@ -39,6 +54,8 @@ class TaskForm(forms.ModelForm):
         unchanged = self.instance.pk and date == self.instance.preferred_date
         if date < timezone.localdate() and not unchanged:
             raise forms.ValidationError("The preferred date cannot be in the past.")
+        if date > timezone.localdate() + timedelta(days=self.MAX_DAYS_AHEAD):
+            raise forms.ValidationError("The preferred date must be within the next 12 months.")
         return date
 
 

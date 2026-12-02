@@ -3,6 +3,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import role_required
@@ -101,7 +102,7 @@ def task_detail(request, pk):
 @role_required(POSTER)
 def task_create(request):
     if request.method == "POST":
-        form = TaskForm(request.POST)
+        form = TaskForm(request.POST, poster=request.user)
         if form.is_valid():
             task = form.save(commit=False)
             task.poster = request.user  # record is linked to the logged-in user
@@ -122,7 +123,7 @@ def task_update(request, pk):
         messages.error(request, "Only open tasks can be edited. Once a helper accepts, the details are locked.")
         return redirect(task)
     if request.method == "POST":
-        form = TaskForm(request.POST, instance=task)
+        form = TaskForm(request.POST, instance=task, poster=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, "Task updated.")
@@ -204,6 +205,9 @@ def task_accept(request, pk):
         task = get_object_or_404(Task.objects.select_for_update(), pk=pk)
         if not task.is_open:
             messages.error(request, "Sorry, this task is no longer available.")
+            return redirect("task_list")
+        if task.preferred_date < timezone.localdate():
+            messages.error(request, "This task's preferred date has already passed, so it can no longer be accepted.")
             return redirect("task_list")
         if active_job_count(request.user) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
             messages.error(
