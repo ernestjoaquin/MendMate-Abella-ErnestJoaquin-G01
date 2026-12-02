@@ -49,6 +49,23 @@ class ProfileForm(forms.ModelForm):
         if self.instance.role != User.Role.HELPER:  # skills only apply to helpers
             del self.fields["skills"]
 
+    MAX_PHOTO_BYTES = 2 * 1024 * 1024  # 2 MB
+
+    def clean_profile_photo(self):
+        photo = self.cleaned_data.get("profile_photo")
+        # Django's ImageField already checks it is a real image; here we add a size limit and a format whitelist.
+        if photo and hasattr(photo, "size"):
+            if photo.size > self.MAX_PHOTO_BYTES:
+                raise forms.ValidationError("The photo is too large. Please upload an image under 2 MB.")
+            fmt = getattr(getattr(photo, "image", None), "format", "") or ""
+            if fmt and fmt.upper() not in ("JPEG", "PNG", "WEBP"):
+                raise forms.ValidationError("Only JPG, PNG or WEBP photos are allowed.")
+        return photo
+
+    def clean_contact_number(self):
+        number = self.cleaned_data.get("contact_number", "").replace(" ", "").replace("-", "")
+        return number
+
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
         if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():

@@ -187,3 +187,30 @@ class ProfileTests(TestCase):
                 self.assertTrue(self.pat.profile_photo.name.startswith("profile_photos/"))
         finally:
             shutil.rmtree(media, ignore_errors=True)
+
+
+class MediaServingTests(TestCase):
+    """ISS-01: profile photos must be served even when DEBUG=False (the Django test runner uses DEBUG=False)."""
+
+    def test_uploaded_photo_is_served_without_debug(self):
+        media = tempfile.mkdtemp()
+        try:
+            with override_settings(MEDIA_ROOT=media, DEBUG=False):
+                import os
+                os.makedirs(os.path.join(media, "profile_photos"))
+                with open(os.path.join(media, "profile_photos", "x.txt"), "wb") as fh:
+                    fh.write(b"hello")
+                from django.urls import clear_url_caches
+                import importlib, mendmate.urls
+                clear_url_caches()
+                importlib.reload(mendmate.urls)  # re-read MEDIA_ROOT for the temporary folder
+                response = self.client.get("/media/profile_photos/x.txt")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(b"".join(response.streaming_content), b"hello")
+                self.assertIn(self.client.get("/media/../manage.py").status_code, (400, 404))  # no path traversal
+        finally:
+            shutil.rmtree(media, ignore_errors=True)
+            from django.urls import clear_url_caches
+            import importlib, mendmate.urls
+            clear_url_caches()
+            importlib.reload(mendmate.urls)

@@ -314,3 +314,45 @@ class DashboardIntegrationTests(TaskTestCase):
         response = self.client.get(reverse("helper_dashboard"))
         self.assertContains(response, "Find Tasks")
         self.assertNotContains(response, "My Tasks")
+
+
+class ReassignHelperTests(TaskTestCase):
+    """ISS-02: a poster can remove the helper so a different helper can take the task."""
+
+    def test_poster_can_release_helper_and_another_helper_can_accept(self):
+        task = self.make_task(status=Task.Status.ACCEPTED, helper=self.hal)
+        self.login(self.pat)
+        response = self.client.post(reverse("task_release", args=[task.pk]), follow=True)
+        self.assertContains(response, "open again for other helpers")
+        task.refresh_from_db()
+        self.assertEqual((task.status, task.helper), (Task.Status.OPEN, None))
+        self.client.logout()
+        self.login(self.hank)
+        self.client.post(reverse("task_accept", args=[task.pk]))
+        task.refresh_from_db()
+        self.assertEqual((task.status, task.helper), (Task.Status.ACCEPTED, self.hank))
+
+    def test_release_button_only_shown_for_accepted_task_to_owner(self):
+        task = self.make_task(status=Task.Status.ACCEPTED, helper=self.hal)
+        self.login(self.pat)
+        self.assertContains(self.client.get(task.get_absolute_url()), "Choose a different helper")
+        self.client.logout()
+        self.login(self.hal)
+        self.assertNotContains(self.client.get(task.get_absolute_url()), "Choose a different helper")
+
+    def test_other_users_cannot_release(self):
+        task = self.make_task(status=Task.Status.ACCEPTED, helper=self.hal)
+        for user in (self.pam, self.hal, self.boss):
+            self.client.logout()
+            self.login(user)
+            response = self.client.post(reverse("task_release", args=[task.pk]))
+            self.assertIn(response.status_code, (302, 404), msg=user.username)
+            task.refresh_from_db()
+            self.assertEqual(task.helper, self.hal, msg=user.username)
+
+    def test_release_requires_post_and_open_task_is_rejected(self):
+        task = self.make_task()
+        self.login(self.pat)
+        self.assertEqual(self.client.get(reverse("task_release", args=[task.pk])).status_code, 405)
+        response = self.client.post(reverse("task_release", args=[task.pk]), follow=True)
+        self.assertContains(response, "Only an accepted task")
