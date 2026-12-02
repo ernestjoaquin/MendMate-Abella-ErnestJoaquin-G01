@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-
+from django.contrib.auth import get_user_model
 from accounts.models import User
 
 from .models import Category, Task
@@ -314,3 +314,81 @@ class DashboardIntegrationTests(TaskTestCase):
         response = self.client.get(reverse("helper_dashboard"))
         self.assertContains(response, "Find Tasks")
         self.assertNotContains(response, "My Tasks")
+
+
+User = get_user_model()
+
+
+class ReassignHelperTests(TestCase):
+    def setUp(self):
+        self.poster = User.objects.create_user(
+            username="poster1",
+            email="poster1@example.com",
+            password="Password123!",
+            role=User.Role.POSTER,
+        )
+        self.other_poster = User.objects.create_user(
+            username="poster2",
+            email="poster2@example.com",
+            password="Password123!",
+            role=User.Role.POSTER,
+        )
+        self.helper1 = User.objects.create_user(
+            username="helper1",
+            email="helper1@example.com",
+            password="Password123!",
+            role=User.Role.HELPER,
+        )
+        self.helper2 = User.objects.create_user(
+            username="helper2",
+            email="helper2@example.com",
+            password="Password123!",
+            role=User.Role.HELPER,
+        )
+
+        self.task = Task.objects.create(
+            poster=self.poster,
+            helper=self.helper1,
+            category=Category.objects.get(name="Plumbing"),
+            title="Fix leaking kitchen sink",
+            description="Pipe under the sink drips continuously.",
+            location_area="Lahug",
+            preferred_date=timezone.localdate(),
+            budget=500,
+            status=Task.Status.ACCEPTED,
+        )
+        self.release_url = reverse("task_release", kwargs={"pk": self.task.pk})
+    def test_owner_can_release_helper_and_reopen_task(self):
+        self.client.login(username="poster1", password="Password123!")
+        response = self.client.post(self.release_url)
+        self.assertRedirects(response, reverse("task_detail", kwargs={"pk": self.task.pk}))
+
+        self.task.refresh_from_db()
+        self.assertIsNone(self.task.helper)
+        self.assertEqual(self.task.status, Task.Status.OPEN)
+
+    def test_another_helper_can_accept_after_release(self):
+        self.client.login(username="poster1", password="Password123!")
+        self.client.post(self.release_url)
+        self.client.logout()
+
+        self.client.login(username="helper2", password="Password123!")
+        accept_url = reverse("task_accept", kwargs={"pk": self.task.pk})
+        self.client.post(accept_url)
+
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.helper, self.helper2)
+        self.assertEqual(self.task.status, Task.Status.ACCEPTED)
+
+    def test_non_owner_gets_404_on_release(self):
+        self.client.login(username="poster2", password="Password123!")
+        response = self.client.post(self.release_url)
+        self.assertEqual(response.status_code, 404)
+
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.helper, self.helper1)
+
+    def test_get_request_to_release_is_not_allowed(self):
+        self.client.login(username="poster1", password="Password123!")
+        response = self.client.get(self.release_url)
+        self.assertEqual(response.status_code, 405)

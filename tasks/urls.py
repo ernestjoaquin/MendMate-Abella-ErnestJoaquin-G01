@@ -13,4 +13,5 @@ urlpatterns = [
     path("<int:pk>/complete/", views.task_complete, name="task_complete"),
     path("<int:pk>/accept/", views.task_accept, name="task_accept"),
     path("<int:pk>/withdraw/", views.task_withdraw, name="task_withdraw"),
+    path("<int:pk>/release/", views.task_release, name="task_release"),
 ]

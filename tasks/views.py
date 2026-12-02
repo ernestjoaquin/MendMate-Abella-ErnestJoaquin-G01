@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
@@ -213,3 +214,22 @@ def task_withdraw(request, pk):
         task.save()
         messages.success(request, "You withdrew from the task. It is open for other helpers again.")
     return redirect("my_jobs")
+
+
+@login_required
+@require_POST
+def task_release(request, pk):
+    # Returns 404 if task does not exist or does not belong to request.user
+    task = get_object_or_404(Task, pk=pk, poster=request.user)
+
+    if task.helper is None or task.status != Task.Status.ACCEPTED:
+        messages.error(request, "Only an assigned accepted task can be released.")
+        return redirect("task_detail", pk=task.pk)
+
+    with transaction.atomic():
+        task.helper = None
+        task.status = Task.Status.OPEN
+        task.save(update_fields=["helper", "status"])
+
+    messages.success(request, "Helper removed. Your task is Open for another helper.")
+    return redirect("task_detail", pk=task.pk)
