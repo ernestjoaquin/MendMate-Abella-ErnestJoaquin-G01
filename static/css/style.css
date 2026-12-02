@@ -75,3 +75,7 @@ h1,h2,h3 { color: var(--dark); margin-top:0; }
 .btn-danger:hover { background:#8e2a20; }
 .empty { text-align:center; color:#5b7c8d; }
 .pagination { display:flex; justify-content:center; align-items:center; gap:14px; margin-top:8px; }
+
+/* Error pages (404, 403, 405, 500) */
+.error-page { text-align: center; }
+.error-code { font-size: 3.5rem; font-weight: 700; margin: 0; color: #0f766e; }

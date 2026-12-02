@@ -36,6 +36,9 @@
     {% if can_complete %}
       <form method="post" action="{% url 'task_complete' task.pk %}" class="inline-form" onsubmit="return confirm('Mark this task as completed?');">{% csrf_token %}<button class="btn">Mark as completed</button></form>
     {% endif %}
+    {% if can_release %}
+      <form method="post" action="{% url 'task_release' task.pk %}" class="inline-form" onsubmit="return confirm('Remove this helper and open the task to other helpers?');">{% csrf_token %}<button class="btn btn-outline">Choose a different helper</button></form>
+    {% endif %}
     {% if can_edit %}<a class="btn btn-outline" href="{% url 'task_update' task.pk %}">Edit</a>{% endif %}
     {% if can_cancel %}
       <form method="post" action="{% url 'task_cancel' task.pk %}" class="inline-form" onsubmit="return confirm('Cancel this task?');">{% csrf_token %}<button class="btn btn-outline">Cancel task</button></form>

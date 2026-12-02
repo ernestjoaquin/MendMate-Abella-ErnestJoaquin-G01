@@ -3,6 +3,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import role_required
@@ -90,6 +91,7 @@ def task_detail(request, pk):
         "can_complete": is_owner and task.is_accepted,
         "can_delete": user.role == ADMIN or (is_owner and not task.is_accepted),
         "can_accept": user.role == HELPER and task.is_open,
+        "can_release": is_owner and task.is_accepted,
         "can_withdraw": user.role == HELPER and task.helper_id == user.id and task.is_accepted,
         "jobs_left": Task.MAX_ACTIVE_JOBS_PER_HELPER - active_job_count(user) if user.role == HELPER else None,
     }
@@ -100,7 +102,7 @@ def task_detail(request, pk):
 @role_required(POSTER)
 def task_create(request):
     if request.method == "POST":
-        form = TaskForm(request.POST)
+        form = TaskForm(request.POST, poster=request.user)
         if form.is_valid():
             task = form.save(commit=False)
             task.poster = request.user  # record is linked to the logged-in user
@@ -121,7 +123,7 @@ def task_update(request, pk):
         messages.error(request, "Only open tasks can be edited. Once a helper accepts, the details are locked.")
         return redirect(task)
     if request.method == "POST":
-        form = TaskForm(request.POST, instance=task)
+        form = TaskForm(request.POST, instance=task, poster=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, "Task updated.")
@@ -160,6 +162,22 @@ def task_complete(request, pk):
     return redirect(task)
 
 
+@role_required(POSTER)
+@require_POST
+def task_release(request, pk):
+    """ISS-02: the poster removes the current helper so the task goes back to the board and another helper can accept it."""
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, poster=request.user)
+        if not task.is_accepted:
+            messages.error(request, "Only an accepted task can be given to a different helper.")
+        else:
+            task.helper = None
+            task.status = Task.Status.OPEN
+            task.save()
+            messages.success(request, "The helper was removed. Your task is open again for other helpers.")
+    return redirect(task)
+
+
 # ---------------------------------------------------------------- DELETE
 @role_required(POSTER, ADMIN)
 def task_delete(request, pk):
@@ -187,6 +205,9 @@ def task_accept(request, pk):
         task = get_object_or_404(Task.objects.select_for_update(), pk=pk)
         if not task.is_open:
             messages.error(request, "Sorry, this task is no longer available.")
+            return redirect("task_list")
+        if task.preferred_date < timezone.localdate():
+            messages.error(request, "This task's preferred date has already passed, so it can no longer be accepted.")
             return redirect("task_list")
         if active_job_count(request.user) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
             messages.error(
