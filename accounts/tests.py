@@ -187,3 +187,10 @@ class ProfileTests(TestCase):
                 self.assertTrue(self.pat.profile_photo.name.startswith("profile_photos/"))
         finally:
             shutil.rmtree(media, ignore_errors=True)
+
+    def test_rejects_oversized_profile_photo(self):
+        big_file = SimpleUploadedFile("huge.png", b"0" * (2 * 1024 * 1024 + 10), content_type="image/png")
+        response = self.client.post(reverse("profile_edit"), {
+            "first_name": "Pat", "last_name": "Lim", "email": "pat@example.com", "profile_photo": big_file
+        })
+        self.assertContains(response, "2 MB or smaller")

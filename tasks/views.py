@@ -137,26 +137,28 @@ def task_update(request, pk):
 @role_required(POSTER)
 @require_POST
 def task_cancel(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-    if task.status not in (Task.Status.OPEN, Task.Status.ACCEPTED):
-        messages.error(request, "This task can no longer be cancelled.")
-    else:
-        task.status = Task.Status.CANCELLED
-        task.save()
-        messages.success(request, "Task cancelled.")
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, poster=request.user)
+        if task.status not in (Task.Status.OPEN, Task.Status.ACCEPTED):
+            messages.error(request, "This task can no longer be cancelled.")
+        else:
+            task.status = Task.Status.CANCELLED
+            task.save()
+            messages.success(request, "Task cancelled.")
     return redirect(task)
 
 
 @role_required(POSTER)
 @require_POST
 def task_complete(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-    if not task.is_accepted:
-        messages.error(request, "Only an accepted task can be marked as completed.")
-    else:
-        task.status = Task.Status.COMPLETED
-        task.save()
-        messages.success(request, "Task marked as completed. Thank you for using MendMate!")
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, poster=request.user)
+        if not task.is_accepted:
+            messages.error(request, "Only an accepted task can be marked as completed.")
+        else:
+            task.status = Task.Status.COMPLETED
+            task.save()
+            messages.success(request, "Task marked as completed. Thank you for using MendMate!")
     return redirect(task)
 
 
@@ -204,12 +206,13 @@ def task_accept(request, pk):
 @role_required(HELPER)
 @require_POST
 def task_withdraw(request, pk):
-    task = get_object_or_404(Task, pk=pk, helper=request.user)  # only tasks you accepted
-    if not task.is_accepted:
-        messages.error(request, "You can only withdraw from a task that is still in progress.")
-    else:
-        task.helper = None
-        task.status = Task.Status.OPEN  # goes back to the board for other helpers
-        task.save()
-        messages.success(request, "You withdrew from the task. It is open for other helpers again.")
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, helper=request.user)
+        if not task.is_accepted:
+            messages.error(request, "You can only withdraw from a task that is still in progress.")
+        else:
+            task.helper = None
+            task.status = Task.Status.OPEN
+            task.save()
+            messages.success(request, "You withdrew from the task. It is open for other helpers again.")
     return redirect("my_jobs")
