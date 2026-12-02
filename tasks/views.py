@@ -118,14 +118,19 @@ def task_create(request):
 # ---------------------------------------------------------------- UPDATE
 @role_required(POSTER)
 def task_update(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)  # only your own tasks
+    task = get_object_or_404(Task, pk=pk, poster=request.user)  # only your own tasks (others get a 404)
     if not task.is_open:
         messages.error(request, "Only open tasks can be edited. Once a helper accepts, the details are locked.")
         return redirect(task)
     if request.method == "POST":
         form = TaskForm(request.POST, instance=task, poster=request.user)
         if form.is_valid():
-            form.save()
+            with transaction.atomic():
+                locked = Task.objects.select_for_update().get(pk=task.pk)
+                if not locked.is_open:  # a helper accepted while the form was open
+                    messages.error(request, "A helper accepted this task just now, so it can no longer be edited.")
+                    return redirect(task)
+                form.save()
             messages.success(request, "Task updated.")
             return redirect(task)
         messages.error(request, "Please fix the errors below and try again.")
@@ -139,26 +144,28 @@ def task_update(request, pk):
 @role_required(POSTER)
 @require_POST
 def task_cancel(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-    if task.status not in (Task.Status.OPEN, Task.Status.ACCEPTED):
-        messages.error(request, "This task can no longer be cancelled.")
-    else:
-        task.status = Task.Status.CANCELLED
-        task.save()
-        messages.success(request, "Task cancelled.")
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, poster=request.user)
+        if task.status not in (Task.Status.OPEN, Task.Status.ACCEPTED):
+            messages.error(request, "This task can no longer be cancelled.")
+        else:
+            task.status = Task.Status.CANCELLED
+            task.save()
+            messages.success(request, "Task cancelled.")
     return redirect(task)
 
 
 @role_required(POSTER)
 @require_POST
 def task_complete(request, pk):
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-    if not task.is_accepted:
-        messages.error(request, "Only an accepted task can be marked as completed.")
-    else:
-        task.status = Task.Status.COMPLETED
-        task.save()
-        messages.success(request, "Task marked as completed. Thank you for using MendMate!")
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, poster=request.user)
+        if not task.is_accepted:
+            messages.error(request, "Only an accepted task can be marked as completed.")
+        else:
+            task.status = Task.Status.COMPLETED
+            task.save()
+            messages.success(request, "Task marked as completed. Thank you for using MendMate!")
     return redirect(task)
 
 
@@ -189,7 +196,15 @@ def task_delete(request, pk):
             messages.error(request, "A helper already accepted this task. Cancel it first if you no longer need it.")
             return redirect(task)
     if request.method == "POST":
-        task.delete()
+        with transaction.atomic():
+            locked = Task.objects.select_for_update().filter(pk=task.pk).first()
+            if locked is None:
+                messages.error(request, "That task was already deleted.")
+                return redirect("task_list")
+            if request.user.role != ADMIN and locked.is_accepted:
+                messages.error(request, "A helper just accepted this task. Cancel it first if you no longer need it.")
+                return redirect(task)
+            locked.delete()
         messages.success(request, "Task deleted.")
         return redirect("task_list")
     return render(request, "tasks/confirm_delete.html", {"task": task})
@@ -225,12 +240,13 @@ def task_accept(request, pk):
 @role_required(HELPER)
 @require_POST
 def task_withdraw(request, pk):
-    task = get_object_or_404(Task, pk=pk, helper=request.user)  # only tasks you accepted
-    if not task.is_accepted:
-        messages.error(request, "You can only withdraw from a task that is still in progress.")
-    else:
-        task.helper = None
-        task.status = Task.Status.OPEN  # goes back to the board for other helpers
-        task.save()
-        messages.success(request, "You withdrew from the task. It is open for other helpers again.")
+    with transaction.atomic():
+        task = get_object_or_404(Task.objects.select_for_update(), pk=pk, helper=request.user)  # only tasks you accepted
+        if not task.is_accepted:
+            messages.error(request, "You can only withdraw from a task that is still in progress.")
+        else:
+            task.helper = None
+            task.status = Task.Status.OPEN  # goes back to the board for other helpers
+            task.save()
+            messages.success(request, "You withdrew from the task. It is open for other helpers again.")
     return redirect("my_jobs")
