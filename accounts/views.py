@@ -2,12 +2,13 @@ from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from .decorators import role_required
 from .forms import ProfileForm, RegistrationForm
 from .models import User
 from tasks.models import Task
+ 
 
 def home(request):
     if request.user.is_authenticated:
@@ -80,7 +81,7 @@ def helper_dashboard(request):
     context = {
         "skills": skills,
         "open_count": Task.objects.filter(status=Task.Status.OPEN).count(),
-        "active_jobs": my_jobs.filter(status=Task.Status.ACCEPTED).select_related("category", "poster")[:5],
+       "active_jobs": my_jobs.filter(status=Task.Status.ACCEPTED).select_related("category", "poster")[:5],
         "active_count": my_jobs.filter(status=Task.Status.ACCEPTED).count(),
         "completed_count": my_jobs.filter(status=Task.Status.COMPLETED).count(),
         "max_jobs": Task.MAX_ACTIVE_JOBS_PER_HELPER,
@@ -121,3 +122,16 @@ def profile_edit(request):
     else:
         form = ProfileForm(instance=request.user)
     return render(request, "accounts/profile_edit.html", {"form": form})
+
+@login_required
+def helper_profile(request, pk):
+    helper = get_object_or_404(
+        User,
+        pk=pk,
+        role=User.Role.HELPER
+    )
+    return render(
+        request,
+        "accounts/helper_profile.html",
+        {"profile_user": helper}
+    )

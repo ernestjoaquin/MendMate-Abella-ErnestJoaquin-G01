@@ -22,14 +22,22 @@
   <p>{{ task.description|linebreaksbr }}</p>
 
   <div class="actions">
-    {% if can_accept %}
-      {% if jobs_left > 0 %}
-        <form method="post" action="{% url 'task_accept' task.pk %}" class="inline-form">{% csrf_token %}<button class="btn">Accept this task</button></form>
-        <span class="muted small">You can hold {{ jobs_left }} more active task{{ jobs_left|pluralize }}.</span>
-      {% else %}
-        <span class="alert alert-info">You already have the maximum number of active tasks. Finish one first.</span>
-      {% endif %}
-    {% endif %}
+   {% if can_apply %}
+  {% if jobs_left > 0 %}
+    <a class="btn" href="{% url 'task_apply' task.pk %}">Apply for this task</a>
+    <span class="muted small">You can hold {{ jobs_left }} more active task{{ jobs_left|pluralize }}.</span>
+  {% else %}
+    <span class="alert alert-info">You already have the maximum number of active tasks. Finish one first.</span>
+  {% endif %}
+{% elif has_applied %}
+  <span class="alert alert-info">You have already applied for this task. Please wait for the Task Poster to review your application.</span>
+{% endif %}
+
+{% if can_review_applications %}
+  <a class="btn btn-outline" href="{% url 'task_applications' task.pk %}">
+    View Applications
+  </a>
+{% endif %}
     {% if can_withdraw %}
       <form method="post" action="{% url 'task_withdraw' task.pk %}" class="inline-form" onsubmit="return confirm('Withdraw from this task?');">{% csrf_token %}<button class="btn btn-outline">Withdraw</button></form>
     {% endif %}

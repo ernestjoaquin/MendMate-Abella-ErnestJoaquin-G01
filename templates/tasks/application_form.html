@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Apply for {{ task.title }} - MendMate{% endblock %}
+{% block content %}
+<p><a href="{% url 'task_detail' task.pk %}">&laquo; Back to task</a></p>
+<div class="card narrow">
+  <h1>Apply for this task</h1>
+  <h3>{{ task.title }}</h3>
+  <table class="details">
+    <tr><th>Budget</th><td>&#8369;{{ task.budget|floatformat:"2g" }}</td></tr>
+    <tr><th>Area</th><td>{{ task.location_area }}</td></tr>
+    <tr><th>Preferred date</th><td>{{ task.preferred_date|date:"F j, Y" }}</td></tr>
+  </table>
+  <p>Introduce yourself and provide enough information for the Task Poster to decide whether you are a good fit.</p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include 'form_fields.html' %}
+    <button type="submit" class="btn">Submit application</button>
+    <a class="btn btn-outline" href="{% url 'task_detail' task.pk %}">Cancel</a>
+  </form>
+</div>
+{% endblock %}
