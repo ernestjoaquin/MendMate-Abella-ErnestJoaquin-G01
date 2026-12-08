@@ -108,13 +108,21 @@
     {% endif %}
 
 
-    {# In-app chat: only the Task Poster and assigned Helper #}
+    {# In-app chat: Task Poster and assigned Helper #}
     {% if task.helper %}
       {% if user.id == task.poster_id or user.id == task.helper_id %}
         <a class="btn" href="{% url 'chat:task_conversation' task.pk %}">
           Open Chat
         </a>
       {% endif %}
+    {% endif %}
+
+
+    {# Ratings and Reviews: Task Poster only #}
+    {% if can_review %}
+      <a class="btn" href="{% url 'task_review' task.pk %}">
+        Rate Helper
+      </a>
     {% endif %}
 
 

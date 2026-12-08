@@ -2,6 +2,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
+from django.core.exceptions import ValidationError
 
 
 class Category(models.Model):
@@ -109,3 +110,70 @@ class TaskApplication(models.Model):
 
     def __str__(self):
         return f"{self.helper} - {self.task.title} ({self.get_status_display()})"
+
+
+class TaskReview(models.Model):
+    RATING_CHOICES = [
+        (1, "1 Star"),
+        (2, "2 Stars"),
+        (3, "3 Stars"),
+        (4, "4 Stars"),
+        (5, "5 Stars"),
+    ]
+
+    task = models.OneToOneField(
+        Task,
+        on_delete=models.CASCADE,
+        related_name="review"
+    )
+
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="reviews_given"
+    )
+
+    helper = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="reviews_received"
+    )
+
+    rating = models.PositiveSmallIntegerField(
+        choices=RATING_CHOICES
+    )
+
+    comment = models.TextField(max_length=500)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def clean(self):
+        super().clean()
+
+        if self.task_id:
+            if self.task.status != Task.Status.COMPLETED:
+                raise ValidationError(
+                    "Only completed tasks can be reviewed."
+                )
+
+            if self.reviewer_id != self.task.poster_id:
+                raise ValidationError(
+                    "Only the Task Poster can review this task."
+                )
+
+            if self.helper_id != self.task.helper_id:
+                raise ValidationError(
+                    "The review must belong to the assigned Helper."
+                )
+
+        if self.reviewer_id and self.reviewer_id == self.helper_id:
+            raise ValidationError(
+                "Users cannot review themselves."
+            )
+
+    def __str__(self):
+        return f"{self.rating}/5 - {self.helper} ({self.task.title})"
+
