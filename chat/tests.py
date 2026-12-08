@@ -36,7 +36,7 @@ class ChatTests(TestCase):
             role="helper"
         )
 
-        self.category, _ = Category.objects.get_or_create(name="Cleaning")
+        self.category, _ = Category.objects.get_or_create(name="Cleaning")  
 
         self.task = Task.objects.create(
             poster=self.poster,
