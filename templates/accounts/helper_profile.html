@@ -1,0 +1,38 @@
+
+{% extends 'base.html' %}
+
+{% block title %}{{ profile_user.display_name }} - Helper Profile{% endblock %}
+
+{% block content %}
+<p><a href="javascript:history.back()">&laquo; Back</a></p>
+
+<div class="card">
+    <div class="task-card-top">
+        <h1>{{ profile_user.display_name }}</h1>
+        <span class="status status-accepted">Helper</span>
+    </div>
+
+    {% if profile_user.profile_photo %}
+        <p>
+            <img src="{{ profile_user.profile_photo.url }}"
+                 alt="Profile photo"
+                 style="width:120px; height:120px; object-fit:cover; border-radius:50%;">
+        </p>
+    {% endif %}
+
+    <table class="details">
+        <tr>
+            <th>Skills</th>
+            <td>{{ profile_user.skills|default:"Not specified" }}</td>
+        </tr>
+        <tr>
+            <th>Location</th>
+            <td>{{ profile_user.location_area|default:"Not specified" }}</td>
+        </tr>
+        <tr>
+            <th>About</th>
+            <td>{{ profile_user.bio|default:"No introduction provided." }}</td>
+        </tr>
+    </table>
+</div>
+{% endblock %}

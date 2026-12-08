@@ -1,5 +1,5 @@
-{% if user == task.poster and task.helper and task.status == "in_progress" %}
-  <form method="post" action="{% url 'tasks:task_release' task.pk %}" class="mt-2">
+{% if user == task.poster and task.helper and task.status == "accepted" %}
+  <form method="post" action="{% url 'task_release' task.pk %}" class="mt-2">
     {% csrf_token %}
     <button type="submit" class="btn btn-outline-warning btn-sm"
             onclick="return confirm('Remove the current helper and reopen this task?');">

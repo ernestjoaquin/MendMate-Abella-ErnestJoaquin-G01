@@ -22,7 +22,7 @@ class Task(models.Model):
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"
-        ACCEPTED = "accepted", "Accepted"
+        ACCEPTED = "accepted", "In Progress"
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
 
@@ -65,3 +65,47 @@ class Task(models.Model):
     @property
     def is_accepted(self):
         return self.status == self.Status.ACCEPTED
+
+
+class TaskApplication(models.Model):
+    """An application submitted by a Helper for a posted task."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        REJECTED = "rejected", "Rejected"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name="applications",
+    )
+    helper = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="task_applications",
+    )
+    # Keep blank defaults for existing applications created before this form existed.
+    # New applications must provide both fields through TaskApplicationForm.
+    message = models.TextField(max_length=1000, blank=True, default="")
+    availability = models.CharField(max_length=160, blank=True, default="")
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["task", "helper"],
+                name="unique_application_per_helper_task",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.helper} - {self.task.title} ({self.get_status_display()})"
