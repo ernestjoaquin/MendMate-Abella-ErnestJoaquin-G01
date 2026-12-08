@@ -212,7 +212,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 SUPABASE_STORAGE_BUCKET = os.environ.get(
     "SUPABASE_STORAGE_BUCKET",
-    "mendmate-media",
+    "MendMate-media",
 ).strip()
 
 SUPABASE_S3_ENDPOINT_URL = os.environ.get(
