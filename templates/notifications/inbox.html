@@ -1,0 +1,105 @@
+
+{% extends 'base.html' %}
+
+{% block title %}Notifications - MendMate{% endblock %}
+
+{% block content %}
+
+<div class="task-card-top">
+    <div>
+        <h1>Notifications</h1>
+        <p class="muted">Stay updated on your MendMate activities.</p>
+    </div>
+
+    {% if unread_count %}
+        <form method="post" action="{% url 'notifications:mark_all_read' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline btn-small">
+                Mark all as read
+            </button>
+        </form>
+    {% endif %}
+</div>
+
+{% if page.object_list %}
+
+    {% for notification in page %}
+        <div class="card">
+
+            <div class="task-card-top">
+                <div>
+                    <h3>{{ notification.get_notification_type_display }}</h3>
+
+                    <p>{{ notification.message }}</p>
+
+                    {% if notification.actor %}
+                        <small class="muted">
+                            From: {{ notification.actor.display_name }}
+                        </small>
+                    {% endif %}
+                </div>
+
+                {% if notification.is_read %}
+                    <span class="badge">Read</span>
+                {% else %}
+                    <span class="badge">Unread</span>
+                {% endif %}
+            </div>
+
+            <p class="muted small">
+                {{ notification.created_at|date:"M j, Y g:i A" }}
+            </p>
+
+            {% if notification.link %}
+                <form method="post"
+                      action="{% url 'notifications:mark_as_read' notification.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-small">
+                        View
+                    </button>
+                </form>
+            {% elif not notification.is_read %}
+                <form method="post"
+                      action="{% url 'notifications:mark_as_read' notification.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-outline btn-small">
+                        Mark as read
+                    </button>
+                </form>
+            {% endif %}
+
+        </div>
+    {% endfor %}
+
+    {% if page.has_other_pages %}
+        <div class="actions">
+            {% if page.has_previous %}
+                <a class="btn btn-outline"
+                   href="?page={{ page.previous_page_number }}">
+                    Previous
+                </a>
+            {% endif %}
+
+            <span class="muted">
+                Page {{ page.number }} of {{ page.paginator.num_pages }}
+            </span>
+
+            {% if page.has_next %}
+                <a class="btn btn-outline"
+                   href="?page={{ page.next_page_number }}">
+                    Next
+                </a>
+            {% endif %}
+        </div>
+    {% endif %}
+
+{% else %}
+
+    <div class="card">
+        <h3>You're all caught up!</h3>
+        <p class="muted">You don't have any notifications yet.</p>
+    </div>
+
+{% endif %}
+
+{% endblock %}

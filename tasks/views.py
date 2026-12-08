@@ -5,10 +5,13 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
+
+from notifications.models import Notification
 
 from .forms import TaskApplicationForm, TaskFilterForm, TaskForm
 from .models import Task, TaskApplication, TaskReview
@@ -157,9 +160,7 @@ def task_detail(request, pk):
 
         "can_review_applications": is_owner,
 
-        # Ratings and Reviews:
-        # Only the Task Poster can review a completed task
-        # that has an assigned Helper and no existing review.
+        # Ratings and Reviews
         "can_review": (
             is_owner
             and task.status == Task.Status.COMPLETED
@@ -317,6 +318,21 @@ def task_complete(request, pk):
     else:
         task.status = Task.Status.COMPLETED
         task.save()
+
+        # Notify the assigned Helper.
+        if task.helper_id:
+            Notification.objects.create(
+                recipient=task.helper,
+                actor=request.user,
+                notification_type=Notification.Type.TASK_COMPLETED,
+                message=(
+                    f"The Task Poster marked '{task.title}' as completed."
+                ),
+                link=reverse(
+                    "task_detail",
+                    kwargs={"pk": task.pk}
+                )
+            )
 
         messages.success(
             request,
@@ -477,6 +493,21 @@ def task_apply(request, pk):
                     application.helper = request.user
                     application.status = TaskApplication.Status.PENDING
                     application.save()
+
+                # Notify the Task Poster about the new application.
+                Notification.objects.create(
+                    recipient=locked_task.poster,
+                    actor=request.user,
+                    notification_type=Notification.Type.APPLICATION_RECEIVED,
+                    message=(
+                        f"{request.user.display_name} applied for your task: "
+                        f"{locked_task.title}."
+                    ),
+                    link=reverse(
+                        "task_applications",
+                        kwargs={"pk": locked_task.pk}
+                    )
+                )
 
             messages.success(
                 request,
@@ -703,13 +734,54 @@ def application_decision(request, pk, application_id):
                 ]
             )
 
-            task.applications.filter(
-                status=TaskApplication.Status.PENDING
-            ).exclude(
-                pk=application.pk
-            ).update(
-                status=TaskApplication.Status.REJECTED
+            # Notify the accepted Helper.
+            Notification.objects.create(
+                recipient=application.helper,
+                actor=request.user,
+                notification_type=Notification.Type.APPLICATION_ACCEPTED,
+                message=(
+                    f"Your application for '{task.title}' has been accepted!"
+                ),
+                link=reverse(
+                    "task_detail",
+                    kwargs={"pk": task.pk}
+                )
             )
+
+            # Notify other Helpers whose pending applications were rejected.
+            other_pending = list(
+                task.applications.filter(
+                    status=TaskApplication.Status.PENDING
+                )
+                .exclude(pk=application.pk)
+                .select_related("helper")
+            )
+
+            if other_pending:
+                task.applications.filter(
+                    status=TaskApplication.Status.PENDING
+                ).exclude(
+                    pk=application.pk
+                ).update(
+                    status=TaskApplication.Status.REJECTED
+                )
+
+                Notification.objects.bulk_create([
+                    Notification(
+                        recipient=other_application.helper,
+                        actor=request.user,
+                        notification_type=Notification.Type.APPLICATION_REJECTED,
+                        message=(
+                            f"Your application for '{task.title}' "
+                            "was not accepted because another Helper was selected."
+                        ),
+                        link=reverse(
+                            "task_detail",
+                            kwargs={"pk": task.pk}
+                        )
+                    )
+                    for other_application in other_pending
+                ])
 
             messages.success(
                 request,
@@ -724,6 +796,20 @@ def application_decision(request, pk, application_id):
                     "status",
                     "updated_at"
                 ]
+            )
+
+            # Notify the rejected Helper.
+            Notification.objects.create(
+                recipient=application.helper,
+                actor=request.user,
+                notification_type=Notification.Type.APPLICATION_REJECTED,
+                message=(
+                    f"Your application for '{task.title}' was not accepted."
+                ),
+                link=reverse(
+                    "task_detail",
+                    kwargs={"pk": task.pk}
+                )
             )
 
             messages.success(
@@ -774,7 +860,24 @@ def task_review(request, pk):
 
             try:
                 review.full_clean()
-                review.save()
+
+                with transaction.atomic():
+                    review.save()
+
+                    # Notify the Helper about their new review.
+                    Notification.objects.create(
+                        recipient=task.helper,
+                        actor=request.user,
+                        notification_type=Notification.Type.NEW_REVIEW,
+                        message=(
+                            f"You received a new {review.rating}-star "
+                            f"review for '{task.title}'."
+                        ),
+                        link=reverse(
+                            "helper_profile",
+                            kwargs={"pk": task.helper.pk}
+                        )
+                    )
 
             except ValidationError as error:
                 form.add_error(None, error)
