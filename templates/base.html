@@ -34,6 +34,13 @@
 
           {% if user.role == 'poster' or user.role == 'helper' %}
             <a href="{% url 'chat:inbox' %}">Messages</a>
+
+            <a href="{% url 'notifications:inbox' %}">
+              Notifications
+              {% if unread_notification_count %}
+                <span class="badge">{{ unread_notification_count }}</span>
+              {% endif %}
+            </a>
           {% endif %}
 
           <a href="{% url 'profile' %}">My Profile</a>

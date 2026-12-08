@@ -1,0 +1,58 @@
+
+{% extends 'base.html' %}
+
+{% block title %}Review Helper - MendMate{% endblock %}
+
+{% block content %}
+
+<p>
+    <a href="{% url 'task_detail' task.pk %}">
+        &laquo; Back to task
+    </a>
+</p>
+
+<div class="card">
+    <h1>Rate Your Helper</h1>
+
+    <h3>{{ task.title }}</h3>
+
+    <p class="muted">
+        You are reviewing {{ task.helper.display_name }}.
+    </p>
+
+    <form method="post">
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+            <div class="alert alert-error">
+                {{ form.non_field_errors }}
+            </div>
+        {% endif %}
+
+        <div class="form-group">
+            {{ form.rating.label_tag }}
+            {{ form.rating }}
+            {{ form.rating.errors }}
+        </div>
+
+        <div class="form-group">
+            {{ form.comment.label_tag }}
+            {{ form.comment }}
+            {{ form.comment.errors }}
+            <small class="muted">
+                Maximum 500 characters.
+            </small>
+        </div>
+
+        <button type="submit" class="btn">
+            Submit Review
+        </button>
+
+        <a href="{% url 'task_detail' task.pk %}"
+           class="btn btn-outline">
+            Cancel
+        </a>
+    </form>
+</div>
+
+{% endblock %}

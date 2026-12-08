@@ -7,8 +7,8 @@ from django.views.decorators.http import require_POST
 from .decorators import role_required
 from .forms import ProfileForm, RegistrationForm
 from .models import User
-from tasks.models import Task
- 
+from tasks.models import Task, TaskReview
+from django.db.models import Avg, Count
 
 def home(request):
     if request.user.is_authenticated:
@@ -130,8 +130,30 @@ def helper_profile(request, pk):
         pk=pk,
         role=User.Role.HELPER
     )
+
+    review_stats = TaskReview.objects.filter(
+        helper=helper
+    ).aggregate(
+        average_rating=Avg("rating"),
+        total_reviews=Count("id")
+    )
+
+    reviews = TaskReview.objects.filter(
+        helper=helper
+    ).select_related(
+        "reviewer",
+        "task"
+    ).order_by("-created_at")
+
+    context = {
+        "profile_user": helper,
+        "average_rating": review_stats["average_rating"],
+        "total_reviews": review_stats["total_reviews"],
+        "reviews": reviews,
+    }
+
     return render(
         request,
         "accounts/helper_profile.html",
-        {"profile_user": helper}
+        context
     )

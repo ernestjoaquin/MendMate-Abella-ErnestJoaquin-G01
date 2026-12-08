@@ -25,6 +25,7 @@ urlpatterns = [
         views.application_decision,
         name="application_decision",
     ),
+    path("<int:pk>/review/", views.task_review, name="task_review"),
 
     # Task Poster releases assigned Helper
     path("<int:pk>/release/", views.task_release, name="task_release"),

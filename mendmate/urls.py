@@ -22,4 +22,6 @@ urlpatterns = [
 
     # Chat URLs
     path("chat/", include("chat.urls")),
+
+    path("notifications/", include("notifications.urls")),
 ]
