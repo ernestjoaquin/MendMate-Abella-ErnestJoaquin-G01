@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Chat - {{ conversation.task.title }} - MendMate{% endblock %}
+
+{% block content %}
+<p>
+    <a href="{% url 'chat:inbox' %}">&laquo; Back to Messages</a>
+</p>
+
+<div class="card">
+    <h1>{{ conversation.task.title }}</h1>
+
+    <p class="muted">
+        {% if user == conversation.poster %}
+            Chatting with {{ conversation.helper.display_name }}
+        {% else %}
+            Chatting with {{ conversation.poster.display_name }}
+        {% endif %}
+    </p>
+</div>
+
+<div class="card">
+    <h3>Conversation</h3>
+
+    <div class="chat-messages">
+        {% for message in chat_messages %}
+            <div class="card">
+                <p>
+                    <strong>
+                        {% if message.sender == user %}
+                            You
+                        {% else %}
+                            {{ message.sender.display_name }}
+                        {% endif %}
+                    </strong>
+                    <span class="muted small">
+                        {{ message.sent_at|date:"M j, Y g:i A" }}
+                    </span>
+                </p>
+
+                <p>{{ message.body|linebreaksbr }}</p>
+            </div>
+        {% empty %}
+            <p class="muted">
+                No messages yet. Send the first message!
+            </p>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="card">
+    <h3>Send a Message</h3>
+
+    <form method="post">
+        {% csrf_token %}
+
+        {{ form.body.label_tag }}
+        {{ form.body }}
+
+        {% for error in form.body.errors %}
+            <p class="alert alert-error">{{ error }}</p>
+        {% endfor %}
+
+        <button type="submit" class="btn">Send Message</button>
+    </form>
+</div>
+{% endblock %}

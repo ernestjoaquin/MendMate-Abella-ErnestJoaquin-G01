@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Messages - MendMate{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>My Messages</h1>
+    <p class="muted">Conversations with your assigned task partners.</p>
+</div>
+
+{% if conversations %}
+    {% for conversation in conversations %}
+        <div class="card">
+            <div class="task-card-top">
+                <h3>{{ conversation.task.title }}</h3>
+                <span class="status status-{{ conversation.task.status }}">
+                    {{ conversation.task.get_status_display }}
+                </span>
+            </div>
+
+            <p>
+                {% if user == conversation.poster %}
+                    <strong>Helper:</strong>
+                    {{ conversation.helper.display_name }}
+                {% else %}
+                    <strong>Task Poster:</strong>
+                    {{ conversation.poster.display_name }}
+                {% endif %}
+            </p>
+
+            {% for message in conversation.messages.all %}
+                {% if forloop.last %}
+                    <p class="muted">
+                        <strong>
+                            {% if message.sender == user %}You{% else %}{{ message.sender.display_name }}{% endif %}:
+                        </strong>
+                        {{ message.body|truncatechars:90 }}
+                    </p>
+                {% endif %}
+            {% empty %}
+                <p class="muted">No messages yet. Start the conversation!</p>
+            {% endfor %}
+
+            <a class="btn" href="{% url 'chat:conversation_detail' conversation.pk %}">
+                Open Conversation
+            </a>
+        </div>
+    {% endfor %}
+{% else %}
+    <div class="card">
+        <h3>No conversations yet</h3>
+        <p class="muted">
+            Your conversations will appear here once a Helper has been assigned to a task.
+        </p>
+    </div>
+{% endif %}
+{% endblock %}
