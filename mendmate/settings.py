@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "accounts",
     "tasks",
     "chat",
+    "notifications",
 ]
 
 MIDDLEWARE = [
@@ -66,6 +67,7 @@ TEMPLATES = [
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
+                "notifications.context_processors.notification_counts",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
             ],
