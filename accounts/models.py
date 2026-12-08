@@ -33,9 +33,12 @@ class User(AbstractUser):
             self.role = self.Role.ADMIN
         super().save(*args, **kwargs)
 
+        
+
     @property
     def is_admin_role(self):
         return self.role == self.Role.ADMIN
+    
 
     def display_name(self):
         return self.get_full_name() or self.username

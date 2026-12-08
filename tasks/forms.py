@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Category, Task
+from .models import Category, Task, TaskApplication
 
 
 class TaskForm(forms.ModelForm):
@@ -48,3 +48,40 @@ class TaskFilterForm(forms.Form):
     q = forms.CharField(required=False, label="Search", widget=forms.TextInput(attrs={"placeholder": "Title, details or area"}))
     category = forms.ModelChoiceField(queryset=Category.objects.all(), required=False, empty_label="All categories")
     status = forms.ChoiceField(required=False, choices=[("", "All statuses")] + list(Task.Status.choices))
+
+
+class TaskApplicationForm(forms.ModelForm):
+    """Details a Helper submits for the Task Poster to review."""
+
+    message = forms.CharField(
+        label="Application message",
+        min_length=20,
+        max_length=1000,
+        help_text="Introduce yourself and explain your relevant skills or experience for this task.",
+        widget=forms.Textarea(attrs={
+            "rows": 5,
+            "placeholder": "Tell the Task Poster why you are a good fit for this task...",
+        }),
+    )
+    availability = forms.CharField(
+        label="Availability",
+        min_length=2,
+        max_length=160,
+        help_text="Tell the Task Poster when you are available on or around the preferred date.",
+        widget=forms.TextInput(attrs={
+            "placeholder": "Example: Available on the preferred date from 8 AM to 5 PM",
+        }),
+    )
+
+    class Meta:
+        model = TaskApplication
+        fields = ("message", "availability")
+
+    def clean_message(self):
+        message = self.cleaned_data["message"].strip()
+        if len(message) < 20:
+            raise forms.ValidationError("Please provide at least 20 characters so the Poster can assess your application.")
+        return message
+
+    def clean_availability(self):
+        return self.cleaned_data["availability"].strip()

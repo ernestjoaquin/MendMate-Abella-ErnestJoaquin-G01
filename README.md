@@ -50,3 +50,8 @@ templates/       HTML pages (Django templates)
 static/css/      stylesheet
 ```
 Secrets (`.env`) are never pushed to GitHub.
+
+
+## Helper application workflow
+
+Helpers open an available task, choose **Apply for this task**, and complete the application message and availability fields. The application is saved as Pending. The Task Poster opens **View Applications** to review the Helper's profile, skills, location, application message, and availability, then accepts or rejects the application. Accepting assigns the Helper and changes the task to In Progress.

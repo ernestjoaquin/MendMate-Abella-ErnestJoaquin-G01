@@ -9,8 +9,8 @@ from django.views.decorators.http import require_POST
 from accounts.decorators import role_required
 from accounts.models import User
 
-from .forms import TaskFilterForm, TaskForm
-from .models import Task
+from .forms import TaskApplicationForm, TaskFilterForm, TaskForm
+from .models import Task, TaskApplication
 
 POSTER, HELPER, ADMIN = User.Role.POSTER, User.Role.HELPER, User.Role.ADMIN
 
@@ -81,19 +81,54 @@ def my_jobs(request):
 
 @role_required(POSTER, HELPER, ADMIN)
 def task_detail(request, pk):
-    task = get_object_or_404(visible_tasks(request.user).select_related("category", "poster", "helper"), pk=pk)
+    task = get_object_or_404(
+        visible_tasks(request.user).select_related(
+            "category", "poster", "helper"
+        ),
+        pk=pk
+    )
+
     user = request.user
     is_owner = task.poster_id == user.id
+
+    has_applied = (
+        TaskApplication.objects.filter(
+            task=task,
+            helper=user
+        )
+        .exclude(status=TaskApplication.Status.WITHDRAWN)
+        .exists()
+        if user.role == HELPER else False
+    )
+
     context = {
         "task": task,
         "can_edit": is_owner and task.is_open,
-        "can_cancel": is_owner and task.status in (Task.Status.OPEN, Task.Status.ACCEPTED),
+        "can_cancel": is_owner and task.status in (
+            Task.Status.OPEN, Task.Status.ACCEPTED
+        ),
         "can_complete": is_owner and task.is_accepted,
-        "can_delete": user.role == ADMIN or (is_owner and not task.is_accepted),
-        "can_accept": user.role == HELPER and task.is_open,
-        "can_withdraw": user.role == HELPER and task.helper_id == user.id and task.is_accepted,
-        "jobs_left": Task.MAX_ACTIVE_JOBS_PER_HELPER - active_job_count(user) if user.role == HELPER else None,
+        "can_delete": user.role == ADMIN or (
+            is_owner and not task.is_accepted
+        ),
+        "can_apply": (
+            user.role == HELPER
+            and task.is_open
+            and not has_applied
+        ),
+        "has_applied": has_applied,
+        "can_review_applications": is_owner,
+        "can_withdraw": (
+            user.role == HELPER
+            and task.helper_id == user.id
+            and task.is_accepted
+        ),
+        "jobs_left": (
+            Task.MAX_ACTIVE_JOBS_PER_HELPER - active_job_count(user)
+            if user.role == HELPER else None
+        ),
     }
+
     return render(request, "tasks/detail.html", context)
 
 
@@ -180,56 +215,246 @@ def task_delete(request, pk):
 
 # ---------------------------------------------------------------- HELPER ACTIONS
 @role_required(HELPER)
-@require_POST
-def task_accept(request, pk):
-    with transaction.atomic():
-        # lock the helper row and the task row so two requests cannot break the rules at the same time
-        User.objects.select_for_update().get(pk=request.user.pk)
-        task = get_object_or_404(Task.objects.select_for_update(), pk=pk)
-        if not task.is_open:
-            messages.error(request, "Sorry, this task is no longer available.")
-            return redirect("task_list")
-        if active_job_count(request.user) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
-            messages.error(
+def task_apply(request, pk):
+    """Show an application form, then save the Helper's details for Poster review."""
+    task = get_object_or_404(
+        Task.objects.select_related("category", "poster"),
+        pk=pk,
+    )
+
+    if not task.is_open:
+        messages.error(request, "Sorry, this task is no longer accepting applications.")
+        return redirect("task_list")
+
+    if task.poster_id == request.user.id:
+        messages.error(request, "You cannot apply for your own task.")
+        return redirect(task)
+
+    existing = TaskApplication.objects.filter(task=task, helper=request.user).first()
+    if existing and existing.status != TaskApplication.Status.WITHDRAWN:
+        messages.warning(request, "You have already applied for this task. Please wait for the Task Poster to review your application.")
+        return redirect(task)
+
+    if active_job_count(request.user) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
+        messages.error(
+            request,
+            f"You already have {Task.MAX_ACTIVE_JOBS_PER_HELPER} active tasks. Finish one before applying for another."
+        )
+        return redirect(task)
+
+    if request.method == "POST":
+        form = TaskApplicationForm(request.POST)
+        if form.is_valid():
+            with transaction.atomic():
+                # Lock the task and Helper to prevent simultaneous submissions from bypassing checks.
+                locked_task = get_object_or_404(Task.objects.select_for_update(), pk=pk)
+                User.objects.select_for_update().get(pk=request.user.pk)
+
+                if not locked_task.is_open:
+                    messages.error(request, "Sorry, this task is no longer accepting applications.")
+                    return redirect("task_list")
+
+                if active_job_count(request.user) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
+                    messages.error(
+                        request,
+                        f"You already have {Task.MAX_ACTIVE_JOBS_PER_HELPER} active tasks. Finish one before applying for another."
+                    )
+                    return redirect(locked_task)
+
+                application = (
+                    TaskApplication.objects.select_for_update()
+                    .filter(task=locked_task, helper=request.user)
+                    .first()
+                )
+                if application and application.status != TaskApplication.Status.WITHDRAWN:
+                    messages.warning(request, "You have already applied for this task.")
+                    return redirect(locked_task)
+
+                if application:
+                    application.message = form.cleaned_data["message"]
+                    application.availability = form.cleaned_data["availability"]
+                    application.status = TaskApplication.Status.PENDING
+                    application.save(update_fields=["message", "availability", "status", "updated_at"])
+                else:
+                    application = form.save(commit=False)
+                    application.task = locked_task
+                    application.helper = request.user
+                    application.status = TaskApplication.Status.PENDING
+                    application.save()
+
+            messages.success(
                 request,
-                f"You already have {Task.MAX_ACTIVE_JOBS_PER_HELPER} active tasks. Finish one before accepting another.",
+                "Your application has been submitted! The Task Poster can now review your message and availability."
             )
             return redirect(task)
-        task.helper = request.user
-        task.status = Task.Status.ACCEPTED
-        task.save()
-    messages.success(request, "You accepted this task. Contact the poster to arrange the details.")
-    return redirect(task)
+        messages.error(request, "Please complete the application details below.")
+    else:
+        initial = {}
+        if existing:
+            initial = {"message": existing.message, "availability": existing.availability}
+        form = TaskApplicationForm(initial=initial)
+
+    return render(
+        request,
+        "tasks/application_form.html",
+        {"task": task, "form": form},
+    )
 
 
 @role_required(HELPER)
 @require_POST
 def task_withdraw(request, pk):
-    task = get_object_or_404(Task, pk=pk, helper=request.user)  # only tasks you accepted
-    if not task.is_accepted:
-        messages.error(request, "You can only withdraw from a task that is still in progress.")
-    else:
-        task.helper = None
-        task.status = Task.Status.OPEN  # goes back to the board for other helpers
-        task.save()
-        messages.success(request, "You withdrew from the task. It is open for other helpers again.")
+    with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(),
+            pk=pk,
+            helper=request.user
+        )
+
+        if not task.is_accepted:
+            messages.error(
+                request,
+                "You can only withdraw from a task that is still in progress."
+            )
+        else:
+            TaskApplication.objects.filter(
+                task=task,
+                helper=request.user,
+                status=TaskApplication.Status.ACCEPTED
+            ).update(status=TaskApplication.Status.WITHDRAWN)
+
+            task.helper = None
+            task.status = Task.Status.OPEN
+            task.save(update_fields=["helper", "status", "updated_at"])
+
+            messages.success(
+                request,
+                "You withdrew from the task. It is open for other helpers again."
+            )
+
     return redirect("my_jobs")
 
 
-@login_required
+@role_required(POSTER)
 @require_POST
 def task_release(request, pk):
-    # Returns 404 if task does not exist or does not belong to request.user
-    task = get_object_or_404(Task, pk=pk, poster=request.user)
-
-    if task.helper is None or task.status != Task.Status.ACCEPTED:
-        messages.error(request, "Only an assigned accepted task can be released.")
-        return redirect("task_detail", pk=task.pk)
-
     with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(),
+            pk=pk,
+            poster=request.user
+        )
+
+        if task.helper is None or task.status != Task.Status.ACCEPTED:
+            messages.error(
+                request,
+                "Only an assigned Helper can be released."
+            )
+            return redirect("task_detail", pk=task.pk)
+
+        TaskApplication.objects.filter(
+            task=task,
+            helper=task.helper,
+            status=TaskApplication.Status.ACCEPTED
+        ).update(status=TaskApplication.Status.WITHDRAWN)
+
         task.helper = None
         task.status = Task.Status.OPEN
-        task.save(update_fields=["helper", "status"])
+        task.save(update_fields=["helper", "status", "updated_at"])
 
-    messages.success(request, "Helper removed. Your task is Open for another helper.")
+    messages.success(
+        request,
+        "Helper released. Your task is now open for other applications."
+    )
     return redirect("task_detail", pk=task.pk)
+
+
+@role_required(POSTER)
+def task_applications(request, pk):
+    task = get_object_or_404(
+        Task.objects.select_related("category", "poster"),
+        pk=pk,
+        poster=request.user
+    )
+
+    applications = (
+        task.applications
+        .select_related("helper")
+        .all()
+    )
+
+    return render(
+        request,
+        "tasks/applications.html",
+        {
+            "task": task,
+            "applications": applications,
+        }
+    )   
+
+
+@role_required(POSTER)
+@require_POST
+def application_decision(request, pk, application_id):
+    action = request.POST.get("action")
+
+    if action not in ("accept", "reject"):
+        messages.error(request, "Invalid application decision.")
+        return redirect("task_applications", pk=pk)
+
+    with transaction.atomic():
+        task = get_object_or_404(
+            Task.objects.select_for_update(),
+            pk=pk,
+            poster=request.user
+        )
+
+        application = get_object_or_404(
+            TaskApplication.objects.select_for_update(),
+            pk=application_id,
+            task=task
+        )
+
+        if not task.is_open:
+            messages.error(request, "This task is no longer accepting applications.")
+            return redirect("task_applications", pk=pk)
+
+        if application.status != TaskApplication.Status.PENDING:
+            messages.error(request, "This application has already been reviewed.")
+            return redirect("task_applications", pk=pk)
+
+        if action == "accept":
+            User.objects.select_for_update().get(pk=application.helper_id)
+
+            if active_job_count(application.helper) >= Task.MAX_ACTIVE_JOBS_PER_HELPER:
+                messages.error(
+                    request,
+                    "This Helper already has the maximum number of active tasks."
+                )
+                return redirect("task_applications", pk=pk)
+
+            task.helper = application.helper
+            task.status = Task.Status.ACCEPTED
+            task.save(update_fields=["helper", "status", "updated_at"])
+
+            application.status = TaskApplication.Status.ACCEPTED
+            application.save(update_fields=["status", "updated_at"])
+
+            task.applications.filter(
+                status=TaskApplication.Status.PENDING
+            ).exclude(pk=application.pk).update(
+                status=TaskApplication.Status.REJECTED
+            )
+
+            messages.success(
+                request,
+                f"You accepted {application.helper}'s application!"
+            )
+
+        else:
+            application.status = TaskApplication.Status.REJECTED
+            application.save(update_fields=["status", "updated_at"])
+
+            messages.success(request, "You rejected this application.")
+
+    return redirect("task_applications", pk=pk)

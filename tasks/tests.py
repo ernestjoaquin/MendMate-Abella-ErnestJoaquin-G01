@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.contrib.auth import get_user_model
 from accounts.models import User
 
-from .models import Category, Task
+from .models import Category, Task, TaskApplication
 
 PASSWORD = "StrongPass#2026"
 
@@ -217,17 +217,62 @@ class UpdateDeleteTests(TaskTestCase):
 
 
 class WorkflowTests(TaskTestCase):
-    def test_full_flow_post_accept_complete(self):
+    def apply_as(self, helper, task, message=None, availability=None):
+        self.login(helper)
+        response = self.client.post(
+            reverse("task_apply", args=[task.pk]),
+            {
+                "message": message or f"I have relevant experience and can complete {task.title} carefully.",
+                "availability": availability or "Available on the preferred date, 8 AM to 5 PM",
+            },
+            follow=True,
+        )
+        return response
+
+    def test_full_flow_helper_applies_poster_accepts_and_completes(self):
+        task = self.make_task()
+
+        self.login(self.hal)
+        form_response = self.client.get(reverse("task_apply", args=[task.pk]))
+        self.assertEqual(form_response.status_code, 200)
+        self.assertContains(form_response, "Application message")
+        self.assertContains(form_response, "Availability")
+
+        response = self.client.post(
+            reverse("task_apply", args=[task.pk]),
+            {
+                "message": "I have repaired laptops for several customers and can diagnose this issue.",
+                "availability": "Available on the preferred date from 9 AM to 4 PM",
+            },
+            follow=True,
+        )
+        self.assertContains(response, "Your application has been submitted")
+        application = TaskApplication.objects.get(task=task, helper=self.hal)
+        self.assertEqual(application.status, TaskApplication.Status.PENDING)
+        self.assertIn("repaired laptops", application.message)
+
+        task.refresh_from_db()
+        self.assertEqual(task.status, Task.Status.OPEN)
+        self.assertIsNone(task.helper)
+        self.client.logout()
+
         self.login(self.pat)
-        self.client.post(reverse("task_create"), self.form_data())
-        task = Task.objects.get()
+        review_response = self.client.get(reverse("task_applications", args=[task.pk]))
+        self.assertContains(review_response, "repaired laptops")
+        self.assertContains(review_response, "Available on the preferred date")
+        response = self.client.post(
+            reverse("application_decision", args=[task.pk, application.pk]),
+            {"action": "accept"},
+            follow=True,
+        )
+        self.assertContains(response, "You accepted")
+        task.refresh_from_db()
+        application.refresh_from_db()
+        self.assertEqual((task.status, task.helper), (Task.Status.ACCEPTED, self.hal))
+        self.assertEqual(application.status, TaskApplication.Status.ACCEPTED)
         self.client.logout()
 
         self.login(self.hal)
-        response = self.client.post(reverse("task_accept", args=[task.pk]), follow=True)
-        self.assertContains(response, "You accepted this task")
-        task.refresh_from_db()
-        self.assertEqual((task.status, task.helper), (Task.Status.ACCEPTED, self.hal))
         self.assertContains(self.client.get(reverse("my_jobs")), "Fix my laptop")
         self.client.logout()
 
@@ -237,36 +282,80 @@ class WorkflowTests(TaskTestCase):
         task.refresh_from_db()
         self.assertEqual(task.status, Task.Status.COMPLETED)
 
-    def test_task_can_only_be_accepted_once(self):
+    def test_accepting_one_application_rejects_other_pending_applications(self):
         task = self.make_task()
-        self.login(self.hal)
-        self.client.post(reverse("task_accept", args=[task.pk]))
+        self.apply_as(self.hal, task)
+        first = TaskApplication.objects.get(task=task, helper=self.hal)
+        self.client.logout()
+        self.apply_as(self.hank, task)
+        second = TaskApplication.objects.get(task=task, helper=self.hank)
+        self.client.logout()
+
+        self.login(self.pat)
+        self.client.post(
+            reverse("application_decision", args=[task.pk, first.pk]),
+            {"action": "accept"},
+        )
+        first.refresh_from_db()
+        second.refresh_from_db()
+        task.refresh_from_db()
+        self.assertEqual(first.status, TaskApplication.Status.ACCEPTED)
+        self.assertEqual(second.status, TaskApplication.Status.REJECTED)
+        self.assertEqual(task.helper, self.hal)
+
+    def test_helper_cannot_apply_after_task_is_assigned(self):
+        task = self.make_task()
+        self.apply_as(self.hal, task)
+        application = TaskApplication.objects.get(task=task, helper=self.hal)
+        self.client.logout()
+        self.login(self.pat)
+        self.client.post(
+            reverse("application_decision", args=[task.pk, application.pk]),
+            {"action": "accept"},
+        )
         self.client.logout()
         self.login(self.hank)
-        response = self.client.post(reverse("task_accept", args=[task.pk]), follow=True)
-        self.assertContains(response, "no longer available")
-        task.refresh_from_db()
-        self.assertEqual(task.helper, self.hal)
+        response = self.client.get(reverse("task_apply", args=[task.pk]), follow=True)
+        self.assertContains(response, "no longer accepting applications")
+        self.assertFalse(TaskApplication.objects.filter(task=task, helper=self.hank).exists())
 
     def test_helper_active_task_limit(self):
         for i in range(Task.MAX_ACTIVE_JOBS_PER_HELPER):
-            self.make_task(title=f"Active job {i}", status="accepted", helper=self.hal)
+            self.make_task(title=f"Active job {i}", status=Task.Status.ACCEPTED, helper=self.hal)
         extra = self.make_task(title="One too many")
         self.login(self.hal)
-        response = self.client.post(reverse("task_accept", args=[extra.pk]), follow=True)
+        response = self.client.get(reverse("task_apply", args=[extra.pk]), follow=True)
         self.assertContains(response, "already have 3 active tasks")
-        extra.refresh_from_db()
-        self.assertIsNone(extra.helper)
+        self.assertFalse(TaskApplication.objects.filter(task=extra, helper=self.hal).exists())
 
-    def test_posters_cannot_accept_tasks(self):
+    def test_posters_cannot_apply_for_tasks(self):
         task = self.make_task(poster=self.pam)
         self.login(self.pat)
-        self.client.post(reverse("task_accept", args=[task.pk]))
+        response = self.client.get(reverse("task_apply", args=[task.pk]), follow=True)
+        self.assertContains(response, "You do not have access")
+        self.assertFalse(TaskApplication.objects.filter(task=task).exists())
+
+    def test_poster_can_reject_application_and_task_stays_open(self):
+        task = self.make_task()
+        self.apply_as(self.hal, task)
+        application = TaskApplication.objects.get(task=task, helper=self.hal)
+        self.client.logout()
+
+        self.login(self.pat)
+        response = self.client.post(
+            reverse("application_decision", args=[task.pk, application.pk]),
+            {"action": "reject"},
+            follow=True,
+        )
+        self.assertContains(response, "rejected this application")
         task.refresh_from_db()
+        application.refresh_from_db()
         self.assertEqual(task.status, Task.Status.OPEN)
+        self.assertIsNone(task.helper)
+        self.assertEqual(application.status, TaskApplication.Status.REJECTED)
 
     def test_helper_can_withdraw_and_task_reopens(self):
-        task = self.make_task(status="accepted", helper=self.hal)
+        task = self.make_task(status=Task.Status.ACCEPTED, helper=self.hal)
         self.login(self.hal)
         response = self.client.post(reverse("task_withdraw", args=[task.pk]), follow=True)
         self.assertContains(response, "You withdrew")
@@ -274,7 +363,7 @@ class WorkflowTests(TaskTestCase):
         self.assertEqual((task.status, task.helper), (Task.Status.OPEN, None))
 
     def test_helper_cannot_withdraw_from_someone_elses_job(self):
-        task = self.make_task(status="accepted", helper=self.hal)
+        task = self.make_task(status=Task.Status.ACCEPTED, helper=self.hal)
         self.login(self.hank)
         self.assertEqual(self.client.post(reverse("task_withdraw", args=[task.pk])).status_code, 404)
 
@@ -287,7 +376,7 @@ class WorkflowTests(TaskTestCase):
         self.assertEqual(task.status, Task.Status.CANCELLED)
 
     def test_other_poster_cannot_cancel_or_complete(self):
-        task = self.make_task(status="accepted", helper=self.hal)
+        task = self.make_task(status=Task.Status.ACCEPTED, helper=self.hal)
         self.login(self.pam)
         self.assertEqual(self.client.post(reverse("task_cancel", args=[task.pk])).status_code, 404)
         self.assertEqual(self.client.post(reverse("task_complete", args=[task.pk])).status_code, 404)
@@ -367,14 +456,27 @@ class ReassignHelperTests(TestCase):
         self.assertIsNone(self.task.helper)
         self.assertEqual(self.task.status, Task.Status.OPEN)
 
-    def test_another_helper_can_accept_after_release(self):
+    def test_another_helper_can_be_assigned_after_release(self):
         self.client.login(username="poster1", password="Password123!")
         self.client.post(self.release_url)
         self.client.logout()
 
         self.client.login(username="helper2", password="Password123!")
-        accept_url = reverse("task_accept", kwargs={"pk": self.task.pk})
-        self.client.post(accept_url)
+        self.client.post(
+            reverse("task_apply", kwargs={"pk": self.task.pk}),
+            {
+                "message": "I have experience repairing this type of plumbing issue and can do the work carefully.",
+                "availability": "Available all day on the preferred date",
+            },
+        )
+        application = TaskApplication.objects.get(task=self.task, helper=self.helper2)
+        self.client.logout()
+
+        self.client.login(username="poster1", password="Password123!")
+        self.client.post(
+            reverse("application_decision", kwargs={"pk": self.task.pk, "application_id": application.pk}),
+            {"action": "accept"},
+        )
 
         self.task.refresh_from_db()
         self.assertEqual(self.task.helper, self.helper2)
