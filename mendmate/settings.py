@@ -44,6 +44,8 @@ INSTALLED_APPS = [
     "tasks",
     "chat",
     "notifications",
+    "axes",
+    
 ]
 
 MIDDLEWARE = [
@@ -55,6 +57,12 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "axes.middleware.AxesMiddleware",
+]
+
+AUTHENTICATION_BACKENDS = [
+    "axes.backends.AxesStandaloneBackend",
+    "django.contrib.auth.backends.ModelBackend",
 ]
 
 ROOT_URLCONF = "mendmate.urls"
@@ -142,3 +150,20 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+
+    # PD3 SECURITY: Login rate limiting
+
+from datetime import timedelta
+
+AXES_FAILURE_LIMIT = 5
+
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+
+AXES_LOCKOUT_PARAMETERS = [
+    ["username", "ip_address"],
+]
+
+AXES_RESET_ON_SUCCESS = True
+
+AXES_ENABLE_ADMIN = True
